@@ -1,0 +1,146 @@
+name: iOS test (build + launch in simulator)
+
+# Runs on every push that touches the apps, on a Mac in the cloud, so iOS can be
+# tested without owning an iPhone or a Mac. It builds both apps for the iOS
+# simulator, opens each one, takes a screenshot and checks it did not crash.
+# Failure messages are written as annotations (visible on the run page / API).
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'passwala/**'
+      - 'vendor/**'
+      - '.github/workflows/ios-test.yml'
+  workflow_dispatch:
+
+jobs:
+  ios:
+    name: ${{ matrix.name }}
+    runs-on: macos-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Passwala (customer)
+            dir: passwala
+            bundle: com.passwala.passwala
+            defines: --dart-define=API_BASE_URL=https://passwala-app-api.onrender.com
+          - name: Passwala Business (vendor)
+            dir: vendor
+            bundle: com.passwala.passwalaVendor
+            defines: --dart-define=VENDOR_API_URL=https://passwala-vendor-api.onrender.com/api/vendor
+    defaults:
+      run:
+        working-directory: ${{ matrix.dir }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.41.5'   # the version the apps are built and tested with
+          channel: stable
+          cache: true
+
+      - name: Dependencies
+        shell: bash
+        run: |
+          flutter --version
+          flutter pub get
+
+      - name: Analyze
+        shell: bash
+        run: |
+          set -o pipefail
+          flutter analyze --no-fatal-infos 2>&1 | tee analyze.log || {
+            echo "::error title=flutter analyze failed (${{ matrix.dir }})::$(tail -n 25 analyze.log | awk '{printf "%s%%0A", $0}')"; exit 1; }
+
+      - name: Pods
+        shell: bash
+        working-directory: ${{ matrix.dir }}/ios
+        run: |
+          set -o pipefail
+          pod install --repo-update 2>&1 | tee ../pods.log || {
+            echo "::error title=pod install failed (${{ matrix.dir }})::$(tail -n 30 ../pods.log | awk '{printf "%s%%0A", $0}')"; exit 1; }
+
+      - name: Build for iOS simulator
+        shell: bash
+        run: |
+          set -o pipefail
+          flutter build ios --simulator --debug ${{ matrix.defines }} 2>&1 | tee build.log || {
+            echo "::error title=iOS build failed (${{ matrix.dir }})::$(tail -n 40 build.log | awk '{printf "%s%%0A", $0}')"; exit 1; }
+
+      - name: Open the app in the simulator and check it stays running
+        shell: bash
+        run: |
+          set -o pipefail
+          APP=$(ls -d build/ios/iphonesimulator/*.app | head -1)
+          DEV=$(xcrun simctl list devices available | grep -E "iPhone (1[5-9]|[2-9][0-9])" | grep -v "Pro Max\|Plus" | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          [ -n "$DEV" ] || DEV=$(xcrun simctl list devices available | grep iPhone | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          echo "simulator: $DEV"
+          xcrun simctl boot "$DEV" || true
+          xcrun simctl bootstatus "$DEV" -b
+          xcrun simctl install "$DEV" "$APP"
+          xcrun simctl launch "$DEV" ${{ matrix.bundle }}
+          sleep 25
+          xcrun simctl io "$DEV" screenshot "$GITHUB_WORKSPACE/${{ matrix.dir }}/launch.png"
+          # The list goes to a file first: "| grep -q" with pipefail can call a running app stopped.
+          xcrun simctl spawn "$DEV" launchctl list > running.txt || true
+          if grep -q "${{ matrix.bundle }}" running.txt; then
+            echo "::notice title=${{ matrix.dir }} iOS::App launched and was still running after 25 seconds."
+          else
+            sleep 10 # the crash report is written a little later
+            LOG=$(find ~/Library/Logs/DiagnosticReports -name "Runner*.ips" -mmin -5 2>/dev/null | head -1)
+            if [ -n "$LOG" ]; then
+              WHY=$(python3 - "$LOG" <<'PY'
+          import json, sys
+          t = open(sys.argv[1]).read().split("\n", 1)[1]
+          d = json.loads(t)
+          out = [str(d.get("exception")), str(d.get("termination")), str(d.get("asi"))[:900]]
+          th = d["threads"][d.get("faultingThread", 0)]
+          for f in th["frames"][:18]:
+              out.append(d["usedImages"][f["imageIndex"]].get("name", "?") + " " + str(f.get("symbol")) + " " + str(f.get("sourceFile", "")) + ":" + str(f.get("sourceLine", "")))
+          print("%0A".join(out))
+          PY
+              )
+            else
+              WHY=$(xcrun simctl spawn "$DEV" log show --last 2m --style compact --predicate 'process == "Runner"' 2>/dev/null | tail -n 25 | cut -c1-220 | awk '{printf "%s%%0A", $0}') || true
+            fi
+            echo "::error title=${{ matrix.dir }} stopped after launch::${WHY:-no crash report found}"
+            exit 1
+          fi
+
+      - name: Phone-feature tests on the iOS simulator (storage, location, permissions, links, server, app start)
+        shell: bash
+        run: |
+          set +e
+          DEV=$(xcrun simctl list devices booted | grep -E "Booted" | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          echo "simulator: $DEV"
+          flutter test integration_test/ios_smoke_test.dart -d "$DEV" > it.log 2>&1
+          STATUS=$?
+          cat it.log
+          if [ "$STATUS" -ne 0 ]; then
+            MSG=$(grep -v 'available)' it.log | cut -c1-260 | tail -n 70 | awk '{printf "%s%%0A", $0}')
+            echo "::error title=iOS phone-feature tests failed (${{ matrix.dir }})::$MSG"
+            exit 1
+          fi
+          RES=$(grep -E "^(location service|tel:)" it.log | awk '{printf "%s | ", $0}')
+          echo "::notice title=${{ matrix.dir }} iOS phone features::All phone-feature tests passed. ${RES}"
+
+      - name: Existing app tests (vendor)
+        if: matrix.dir == 'vendor'
+        shell: bash
+        run: |
+          set -o pipefail
+          flutter test 2>&1 | tee tests.log || {
+            echo "::error title=vendor tests failed::$(tail -n 40 tests.log | awk '{printf "%s%%0A", $0}')"; exit 1; }
+          echo "::notice title=vendor tests::$(tail -n 1 tests.log)"
+
+      - name: Save screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.dir }}-ios-launch
+          path: ${{ matrix.dir }}/launch.png
+          if-no-files-found: ignore
+          retention-days: 14

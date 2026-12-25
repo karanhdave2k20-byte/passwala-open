@@ -1,0 +1,146 @@
+# Render Blueprint for the Passwala App API.
+# Secrets are set in the Render dashboard (sync: false), never in this file.
+services:
+  - type: web
+    name: passwala-app-api
+    runtime: node
+    plan: free
+    rootDir: passwala/backend
+    branch: main
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /api/app/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_SSL
+        value: "true"
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      # Google login: the WEB OAuth client ID from Google Cloud Credentials.
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: WHATSAPP_PROVIDER
+        sync: false
+      - key: EVOLUTION_API_URL
+        sync: false
+      - key: EVOLUTION_INSTANCE
+        sync: false
+      - key: EVOLUTION_API_KEY
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+      # Render's free plan blocks SMTP ports: email goes out through Brevo's API.
+      - key: BREVO_API_KEY
+        sync: false
+      # "supabase": Supabase Auth sends the email codes with its own SMTP settings.
+      - key: EMAIL_CODES_VIA
+        value: supabase
+      # Real payment gateway (automatic wallet top-up). Set these in the Render dashboard.
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
+      # Fallback without a gateway: own wallet payments: customers pay this UPI ID, admins approve in the admin panel.
+      - key: PASSWALA_UPI_ID
+        sync: false
+      - key: PASSWALA_UPI_NAME
+        value: Passwala
+      # Secret for the SMS-forwarder app that reports bank credits (auto-match).
+      - key: BANK_FEED_KEY
+        sync: false
+
+  # Passwala Business (vendor app) API. Same Supabase project as above, so
+  # what vendors add shows up in the customer app. Run
+  # database/vendor_database.sql in your database before the first deploy.
+  - type: web
+    name: passwala-vendor-api
+    runtime: node
+    plan: free
+    rootDir: vendor/backend
+    branch: main
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /api/vendor/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_SSL
+        value: "true"
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      - key: BANK_DATA_KEY
+        sync: false
+      - key: PASSWALA_UPI_ID
+        sync: false
+      - key: PASSWALA_UPI_NAME
+        value: Passwala
+      - key: JWT_SECRET
+        generateValue: true
+      - key: WHATSAPP_PROVIDER
+        sync: false
+      - key: EVOLUTION_API_URL
+        sync: false
+      - key: EVOLUTION_INSTANCE
+        sync: false
+      - key: EVOLUTION_API_KEY
+        sync: false
+      - key: EMAIL_CODES_VIA
+        value: supabase
+      - key: MEDIA_BUCKET
+        value: vendor-media
+
+  # Passwala admin panel: web pages + /api/admin, same Supabase project.
+  # Run database/admin_database.sql in your database before the first deploy.
+  - type: web
+    name: passwala-admin
+    runtime: node
+    plan: free
+    rootDir: admin/backend
+    branch: main
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /api/admin/health
+    envVars:
+      # Lost the phone with the login codes? Set ADMIN_LOGIN_CODE=off in the
+      # Render dashboard, log in, fix it in the panel, then remove it again.
+      - key: OTP_TEST_MODE
+        value: "false"
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_SSL
+        value: "true"
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      - key: BANK_DATA_KEY
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
