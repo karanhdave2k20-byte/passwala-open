@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Start-up window colour: the same charcoal as the app, so no white flash. -->
+    <color name="passwala_canvas">#F9F1E9</color>
+</resources>
