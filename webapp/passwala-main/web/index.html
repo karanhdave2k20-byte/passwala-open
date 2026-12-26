@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <!-- Filled in by "flutter build web". -->
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Shops, services, events and rides near you.">
+  <meta name="theme-color" content="#F9F1E9">
+  <title>Passwala</title>
+
+  <!-- "Add to Home Screen": opens like an app -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Passwala">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="manifest" href="manifest.json">
+
+  <style>
+    html, body { margin: 0; height: 100%; background: #F9F1E9; }
+    #loading { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; }
+    #loading img { width: 96px; height: 96px; border-radius: 24px; }
+    #loading i { width: 28px; height: 28px; border-radius: 50%; border: 3px solid #CDEBEC; border-top-color: #171717; animation: turn .8s linear infinite; }
+    @keyframes turn { to { transform: rotate(360deg); } }
+    @media (prefers-color-scheme: dark) { html, body { background: #0C1414; } #loading i { border-color: #385152; border-top-color: #fff; } }
+  </style>
+</head>
+<body>
+  <!-- Shown until the app draws its first page. -->
+  <div id="loading" role="status" aria-label="Loading"><img src="icons/Icon-192.png" alt=""><i></i></div>
+  <script>
+    addEventListener('flutter-first-frame', function () { document.getElementById('loading').remove(); });
+  </script>
+  <noscript>Passwala needs JavaScript. Please turn it on in your browser.</noscript>
+  <script src="flutter_bootstrap.js" async></script>
+</body>
+</html>

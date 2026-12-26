@@ -1,0 +1,753 @@
+import 'package:flutter/material.dart'
+    hide InputDecoration, RichText, Text, Tooltip;
+import '../widgets/page_back.dart';
+import '../i18n/app_i18n.dart';
+import 'package:passwala/theme/pass_fonts.dart';
+import '../services/api_service.dart';
+import '../services/location_service.dart';
+import '../widgets/location_picker_sheet.dart';
+import '../constants/app_colors.dart';
+import 'service_listing_screen.dart';
+import '../widgets/app_bottom_nav.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import '../widgets/web_frame.dart';
+
+/// Service Category Data Model
+class ServiceCategoryItem {
+  final String title;
+  final String description;
+  final IconData icon;
+
+  const ServiceCategoryItem({
+    required this.title,
+    required this.description,
+    required this.icon,
+  });
+}
+
+/// Passwala – Screen 24: Service Categories Screen
+///
+/// Features:
+/// 1. Premium Header:
+///    - Back button, Title: "Services Near You", and Location Selector
+/// 2. Search Bar:
+///    - Live category search filtering with dynamic clear button
+/// 3. Popular Services Section:
+///    - Quick-filter chips for frequent local services
+/// 4. Featured Banner:
+///    - "Verified Neighbourhood Experts" premium banner
+/// 5. Two-Column Category Grid:
+///    - 16 distinct service categories with clean Apple-inspired layout
+///    - Displays title, icon, and short description (no fake counts)
+/// 6. Empty Search State:
+///    - Helpful fallback when query doesn't match any service category
+/// 7. Consistent Passwala Bottom Navigation (Home, Explore, Bookings, Profile)
+/// 8. Responsive Desktop Wrapper (> 600px)
+class ServiceCategoriesScreen extends StatefulWidget {
+  final String? initialLocation;
+  final VoidCallback? onHomeTap;
+  final VoidCallback? onExploreTap;
+  final VoidCallback? onBookingsTap;
+  final VoidCallback? onProfileTap;
+
+  const ServiceCategoriesScreen({
+    super.key,
+    this.initialLocation,
+    this.onHomeTap,
+    this.onExploreTap,
+    this.onBookingsTap,
+    this.onProfileTap,
+  });
+
+  @override
+  State<ServiceCategoriesScreen> createState() =>
+      _ServiceCategoriesScreenState();
+}
+
+class _ServiceCategoriesScreenState extends State<ServiceCategoriesScreen> {
+  final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
+
+  late String _selectedLocation;
+
+  final List<String> _popularShortcuts = const [
+    'Home Cleaning',
+    'Plumbing',
+    'Electrician',
+    'AC Repair',
+    'Beauty & Salon',
+    'Appliance Repair',
+  ];
+
+  static const List<ServiceCategoryItem> _tiles = [
+    ServiceCategoryItem(
+      title: 'Home Cleaning',
+      description: 'Deep cleaning, dusting & housekeeping',
+      icon: Icons.cleaning_services_outlined,
+    ),
+    ServiceCategoryItem(
+      title: 'Plumbing',
+      description: 'Pipes, leakage, taps & sanitary fittings',
+      icon: Icons.plumbing_outlined,
+    ),
+    ServiceCategoryItem(
+      title: 'Electrician',
+      description: 'Wiring, switches, fuse & fan repairs',
+      icon: LucideIcons.zap,
+    ),
+    ServiceCategoryItem(
+      title: 'AC Repair',
+      description: 'Servicing, gas refill & installations',
+      icon: Icons.ac_unit_outlined,
+    ),
+    ServiceCategoryItem(
+      title: 'Carpentry',
+      description: 'Furniture repair, doors & assembly',
+      icon: LucideIcons.hammer,
+    ),
+    ServiceCategoryItem(
+      title: 'Painting',
+      description: 'Interior, exterior & wall waterproofing',
+      icon: Icons.format_paint_outlined,
+    ),
+    ServiceCategoryItem(
+      title: 'Pest Control',
+      description: 'Termite, cockroach & bed bug treatment',
+      icon: Icons.pest_control_outlined,
+    ),
+    ServiceCategoryItem(
+      title: 'Beauty & Salon',
+      description: 'Haircut, facial, grooming & spa at home',
+      icon: LucideIcons.sparkles,
+    ),
+    ServiceCategoryItem(
+      title: 'Appliance Repair',
+      description: 'Refrigerator, washing machine & microwave',
+      icon: Icons.microwave_outlined,
+    ),
+    ServiceCategoryItem(
+      title: 'Mobile Repair',
+      description: 'Screen replacement, OS & laptop service',
+      icon: LucideIcons.monitorSmartphone,
+    ),
+    ServiceCategoryItem(
+      title: 'Photography',
+      description: 'Portraits, family events & functions',
+      icon: LucideIcons.camera,
+    ),
+    ServiceCategoryItem(
+      title: 'Tutors',
+      description: 'School subjects, languages & coaching',
+      icon: LucideIcons.graduationCap,
+    ),
+    ServiceCategoryItem(
+      title: 'Fitness & Yoga',
+      description: 'Personal training & home wellness sessions',
+      icon: Icons.fitness_center_outlined,
+    ),
+    ServiceCategoryItem(
+      title: 'Event Services',
+      description: 'Decoration, catering & sound equipment',
+      icon: LucideIcons.partyPopper,
+    ),
+    ServiceCategoryItem(
+      title: 'Vehicle Repair',
+      description: 'Doorstep bike & car servicing & battery',
+      icon: LucideIcons.bike,
+    ),
+    ServiceCategoryItem(
+      title: 'Other Services',
+      description: 'Explore more verified local professionals',
+      icon: Icons.more_horiz_rounded,
+    ),
+  ];
+
+  /// Passwala's real service categories (null until loaded). Only tiles that
+  /// exist on the server are shown, so a tile never leads to a list no
+  /// vendor can ever be in.
+  Set<String>? _serverNames;
+
+  List<ServiceCategoryItem> get _allCategories {
+    final names = _serverNames;
+    if (names == null || names.isEmpty) return _tiles;
+    return _tiles.where((c) => names.contains(c.title.toLowerCase())).toList();
+  }
+
+  Future<void> _loadServerCategories() async {
+    final r = await ApiService().getCategories(kind: 'service');
+    if (!mounted || !r.ok) return;
+    final names = {
+      for (final c in (r.data['categories'] as List? ?? []))
+        '${(c as Map)['name']}'.toLowerCase(),
+    };
+    setState(() {
+      _serverNames = names;
+      _onSearchChangedNoSetState();
+    });
+  }
+
+  late List<ServiceCategoryItem> _filteredCategories;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedLocation = LocationService.instance.label;
+    _filteredCategories = List.from(_allCategories);
+    _searchController.addListener(_onSearchChanged);
+    _loadServerCategories();
+  }
+
+  @override
+  void dispose() {
+    _searchController.removeListener(_onSearchChanged);
+    _searchController.dispose();
+    _searchFocusNode.dispose();
+    super.dispose();
+  }
+
+  void _onSearchChanged() => setState(_onSearchChangedNoSetState);
+
+  void _onSearchChangedNoSetState() {
+    final query = _searchController.text.trim().toLowerCase();
+    if (query.isEmpty) {
+      _filteredCategories = List.from(_allCategories);
+    } else {
+      _filteredCategories = _allCategories.where((cat) {
+        return cat.title.toLowerCase().contains(query) ||
+            cat.description.toLowerCase().contains(query);
+      }).toList();
+    }
+  }
+
+  void _navigateToServiceListing(String categoryTitle) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ServiceListingScreen(
+          initialCategory: categoryTitle,
+          initialLocation: _selectedLocation,
+          onHomeTap: widget.onHomeTap,
+          onExploreTap: widget.onExploreTap,
+          onBookingsTap: widget.onBookingsTap,
+          onProfileTap: widget.onProfileTap,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showLocationPicker() async {
+    final picked = await showLocationPicker(context);
+    if (picked != null && mounted) {
+      setState(() => _selectedLocation = LocationService.instance.label);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isDesktop = constraints.maxWidth > 600 && !isSite(context);
+
+        Widget content = Scaffold(
+          bottomNavigationBar: const AppBottomNav(current: AppTab.explore, followOrigin: true),
+          backgroundColor: Colors.transparent,
+          body: SafeArea(
+            child: Column(
+              children: [
+                // 1. Premium Header
+                _buildHeader(),
+
+                // Scrollable Content
+                Expanded(
+                  child: SingleChildScrollView(
+                    physics: const BouncingScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // 2. Search Bar
+                        _buildSearchBar(),
+
+                        const SizedBox(height: 14),
+
+                        // 3. Popular Services Chips
+                        _buildPopularShortcuts(),
+
+                        const SizedBox(height: 16),
+
+                        // 4. Featured Banner
+                        _buildFeaturedBanner(),
+
+                        const SizedBox(height: 20),
+
+                        // Section Title
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              'All Categories',
+                              style: GoogleFonts.poppins(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.textPrimary,
+                              ),
+                            ),
+                            Text(
+                              '${_filteredCategories.length} categories',
+                              style: GoogleFonts.poppins(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                color: AppColors.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+
+                        const SizedBox(height: 12),
+
+                        // 5. Two-Column Category Grid or Empty Search State
+                        if (_filteredCategories.isEmpty)
+                          _buildEmptySearchState()
+                        else
+                          _buildCategoryGrid(),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+
+        if (isDesktop) {
+          return Center(
+            child: Container(
+              constraints: const BoxConstraints(maxWidth: 480),
+              decoration: BoxDecoration(
+                color: AppColors.surface,
+                border: Border.all(color: AppColors.border),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.05),
+                    blurRadius: 20,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: content,
+            ),
+          );
+        }
+
+        return content;
+      },
+    );
+  }
+
+  // ==========================================
+  // 1. HEADER SECTION
+  // ==========================================
+
+  Widget _buildHeader() {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      decoration: const BoxDecoration(
+        color: Colors.transparent,
+        border: Border(bottom: BorderSide(color: AppColors.border, width: 1)),
+      ),
+      child: Row(
+        children: [
+          const PageBack(),
+
+          // Title & Location
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Services Near You',
+                  style: GoogleFonts.poppins(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                GestureDetector(
+                  onTap: _showLocationPicker,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        LucideIcons.mapPin,
+                        size: 13,
+                        color: AppColors.primary,
+                      ),
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          _selectedLocation,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.poppins(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ),
+                      const Icon(
+                        LucideIcons.chevronDown,
+                        size: 14,
+                        color: AppColors.textSecondary,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ==========================================
+  // 2. SEARCH BAR
+  // ==========================================
+
+  Widget _buildSearchBar() {
+    return Container(
+      height: 46,
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        children: [
+          const Icon(LucideIcons.search, size: 20, color: AppColors.textSecondary),
+          const SizedBox(width: 10),
+          Expanded(
+            child: TextField(
+              controller: _searchController,
+              focusNode: _searchFocusNode,
+              style: GoogleFonts.poppins(
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+                color: AppColors.textPrimary,
+              ),
+              decoration: InputDecoration(
+                hintText: 'Search services (cleaning, plumbing, salon)...',
+                hintStyle: GoogleFonts.poppins(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w400,
+                  color: AppColors.textMuted,
+                ),
+                filled: false,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                isDense: true,
+                contentPadding: EdgeInsets.zero,
+              ),
+            ),
+          ),
+          if (_searchController.text.isNotEmpty)
+            GestureDetector(
+              onTap: () {
+                _searchController.clear();
+                _onSearchChanged();
+              },
+              child: Container(
+                padding: const EdgeInsets.all(4),
+                decoration: const BoxDecoration(
+                  color: AppColors.lightBg,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  LucideIcons.x,
+                  size: 14,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  // ==========================================
+  // 3. POPULAR SHORTCUTS
+  // ==========================================
+
+  Widget _buildPopularShortcuts() {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      physics: const BouncingScrollPhysics(),
+      child: Row(
+        children: _popularShortcuts.map((title) {
+          return Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: InkWell(
+              onTap: () => _navigateToServiceListing(title),
+              borderRadius: BorderRadius.circular(16),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 7,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      LucideIcons.trendingUp,
+                      size: 14,
+                      color: AppColors.primary,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      title,
+                      style: GoogleFonts.poppins(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+
+  // ==========================================
+  // 4. FEATURED BANNER
+  // ==========================================
+
+  Widget _buildFeaturedBanner() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: AppColors.lightOrange,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.primary.withValues(alpha: 0.25)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    'LOCAL PROS',
+                    style: GoogleFonts.poppins(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.primary,
+                      letterSpacing: 0.4,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Verified Neighbourhood Experts',
+                  style: GoogleFonts.poppins(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Book trusted carpenters, plumbers, cleaning experts & more at your doorstep.',
+                  style: GoogleFonts.poppins(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w400,
+                    color: AppColors.textSecondary,
+                    height: 1.35,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 14),
+          Container(
+            width: 52,
+            height: 52,
+            decoration: const BoxDecoration(
+              color: AppColors.surface,
+              shape: BoxShape.circle,
+            ),
+            child: const Center(
+              child: Icon(
+                LucideIcons.shieldCheck,
+                size: 28,
+                color: AppColors.primary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ==========================================
+  // 5. TWO-COLUMN CATEGORY GRID
+  // ==========================================
+
+  Widget _buildCategoryGrid() {
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      itemCount: _filteredCategories.length,
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: isSite(context) ? 4 : 2,
+        crossAxisSpacing: 12,
+        mainAxisSpacing: 12,
+        childAspectRatio: 1.05,
+      ),
+      itemBuilder: (context, index) {
+        final cat = _filteredCategories[index];
+        return InkWell(
+          onTap: () => _navigateToServiceListing(cat.title),
+          borderRadius: BorderRadius.circular(16),
+          child: Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AppColors.surface,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: AppColors.border),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.02),
+                  blurRadius: 8,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Icon pill
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: AppColors.lightOrange,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Center(
+                    child: Icon(cat.icon, size: 20, color: AppColors.primary),
+                  ),
+                ),
+                const Spacer(),
+                // Title
+                Text(
+                  cat.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.poppins(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                // Short Description
+                Text(
+                  cat.description,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.poppins(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w400,
+                    color: AppColors.textSecondary,
+                    height: 1.25,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  // ==========================================
+  // 6. EMPTY SEARCH STATE
+  // ==========================================
+
+  Widget _buildEmptySearchState() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 36),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        children: [
+          const Icon(
+            LucideIcons.searchX,
+            size: 38,
+            color: AppColors.textMuted,
+          ),
+          const SizedBox(height: 12),
+          Text(
+            'No Service Category Found',
+            style: GoogleFonts.poppins(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: AppColors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Try searching with a different keyword like "cleaning" or "plumbing".',
+            textAlign: TextAlign.center,
+            style: GoogleFonts.poppins(
+              fontSize: 12,
+              fontWeight: FontWeight.w400,
+              color: AppColors.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 14),
+          TextButton(
+            onPressed: () {
+              _searchController.clear();
+              _onSearchChanged();
+            },
+            child: Text(
+              'Reset Search',
+              style: GoogleFonts.poppins(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: AppColors.primary,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
