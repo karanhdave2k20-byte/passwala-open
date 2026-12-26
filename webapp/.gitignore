@@ -1,0 +1,4 @@
+# The test database of run.mjs
+.local/
+# Made by build.mjs
+*/backend/public/

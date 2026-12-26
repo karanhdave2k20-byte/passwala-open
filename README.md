@@ -54,6 +54,7 @@ Passwala is made for Indian cities. Customers book and pay, businesses manage th
 | `vendor/` | Business app for shops, services, event organisers and riders | Flutter |
 | `passwala/backend/` | Customer API | Node.js, Express |
 | `vendor/backend/` | Business API | Node.js, Express |
+| `webapp/` | Both apps as websites, each with its own server | Flutter web, Node.js |
 | `admin/backend/` | Admin panel and its API | Node.js, Express, plain JavaScript |
 | `database/` | PostgreSQL schema shared by all three servers | SQL |
 
