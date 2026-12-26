@@ -1,0 +1,40 @@
+import 'package:flutter/material.dart'
+    hide InputDecoration, RichText, Text, Tooltip;
+import '../../../../core/i18n/app_i18n.dart';
+import 'package:passwala_vendor/core/theme/pass_fonts.dart';
+import '../../data/models/vendor_event_draft.dart';
+
+class EventStatusBadge extends StatelessWidget {
+  final EventDraftStatus status;
+
+  const EventStatusBadge({super.key, required this.status});
+
+  @override
+  Widget build(BuildContext context) {
+    final color = status.color;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(status.icon, size: 12, color: color),
+          const SizedBox(width: 4),
+          Text(
+            status.label,
+            style: GoogleFonts.poppins(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: color,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

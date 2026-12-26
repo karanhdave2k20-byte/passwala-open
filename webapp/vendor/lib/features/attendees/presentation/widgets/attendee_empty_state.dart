@@ -1,0 +1,94 @@
+import 'package:flutter/material.dart'
+    hide InputDecoration, RichText, Text, Tooltip;
+import '../../../../core/i18n/app_i18n.dart';
+import '../../../../core/widgets/empty_illustration.dart';
+import 'package:passwala_vendor/core/theme/pass_fonts.dart';
+import '../../../../core/theme/vendor_colors.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+
+class AttendeeEmptyState extends StatelessWidget {
+  final String title;
+  final String message;
+
+  const AttendeeEmptyState({
+    super.key,
+    this.title = 'No Attendees Registered',
+    this.message =
+        'Registered attendees and entry passes will be listed here once ticket orders are placed for this event.',
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 36),
+      decoration: BoxDecoration(
+        color: VendorColors.cardBg,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: VendorColors.border),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          EmptyIllustration(
+            icon: LucideIcons.users,
+            size: 130,
+            accents: const [
+              Icons.qr_code_rounded,
+              Icons.person_add_alt_1_rounded,
+            ],
+          ),
+          const SizedBox(height: 14),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: GoogleFonts.poppins(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: VendorColors.primaryText,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: GoogleFonts.poppins(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w400,
+              color: VendorColors.secondaryText,
+              height: 1.45,
+            ),
+          ),
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: VendorColors.surfaceSubtle,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: VendorColors.border),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  LucideIcons.shieldCheck,
+                  size: 13,
+                  color: VendorColors.secondaryText,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  'No attendees yet',
+                  style: GoogleFonts.poppins(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: VendorColors.secondaryText,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
